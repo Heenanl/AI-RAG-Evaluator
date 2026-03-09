@@ -16,6 +16,22 @@ from .evaluate_metrics import metrics_by_name
 logger = logging.getLogger("evaltools")
 
 
+def _fill_request_template(template, question: str):
+    """Recursively replace '<QUESTION>' placeholder in a request body template with the actual question."""
+    import copy
+
+    def _replace(obj):
+        if isinstance(obj, dict):
+            return {k: _replace(v) for k, v in obj.items()}
+        elif isinstance(obj, list):
+            return [_replace(v) for v in obj]
+        elif isinstance(obj, str):
+            return obj.replace("<QUESTION>", question)
+        return obj
+
+    return _replace(copy.deepcopy(template))
+
+
 def send_question_to_target(
     question: str,
     url: str,
@@ -23,12 +39,18 @@ def send_question_to_target(
     raise_error=False,
     response_answer_jmespath="message.content",
     response_context_jmespath="context.data_points.text",
+    request_body_template=None,
+    response_search_score_jmespath=None,
+    response_titles_jmespath=None,
 ):
     headers = {"Content-Type": "application/json"}
-    body = {
-        "messages": [{"content": question, "role": "user"}],
-        "context": parameters,
-    }
+    if request_body_template is not None:
+        body = _fill_request_template(request_body_template, question)
+    else:
+        body = {
+            "messages": [{"content": question, "role": "user"}],
+            "context": parameters,
+        }
     try:
         r = requests.post(url, headers=headers, json=body)
         r.encoding = "utf-8"
@@ -45,7 +67,9 @@ def send_question_to_target(
 
         try:
             answer = jmespath.search(response_answer_jmespath, response_dict)
-            data_points = jmespath.search(response_context_jmespath, response_dict)
+            if answer is None:
+                raise ValueError("Answer is missing")
+            data_points = jmespath.search(response_context_jmespath, response_dict) if response_context_jmespath else None
             if isinstance(data_points, dict):
                 context = json.dumps(data_points, ensure_ascii=False)
             elif isinstance(data_points, list):
@@ -54,17 +78,29 @@ def send_question_to_target(
                 # Hopefully it's a string
                 context = data_points
             else:
-                raise ValueError("Context is missing")
+                # Context is optional — some APIs don't return sources
+                context = ""
         except Exception:
             raise ValueError(
                 "Response does not adhere to the expected schema. "
                 f"The answer should be accessible via the JMESPath expression '{response_answer_jmespath}' "
-                f"and the context should be accessible via the JMESPath expression '{response_context_jmespath}'. "
-                "Either adjust the app response or adjust send_question_to_target() in evaluate.py "
-                f"to match the actual schema.\nResponse: {response_dict}"
+                + (
+                    f"and the context should be accessible via the JMESPath expression '{response_context_jmespath}'. "
+                    if response_context_jmespath
+                    else ". "
+                )
+                + "Either adjust the app response or adjust send_question_to_target() "
+                f"in evaluate.py to match the actual schema.\nResponse: {response_dict}"
             )
 
+        search_score = jmespath.search(response_search_score_jmespath, response_dict) if response_search_score_jmespath else None
+        titles = jmespath.search(response_titles_jmespath, response_dict) if response_titles_jmespath else None
+
         response_obj = {"answer": answer, "context": context, "latency": latency}
+        if search_score is not None:
+            response_obj["search_score"] = search_score
+        if titles is not None:
+            response_obj["titles"] = titles
         return response_obj
     except Exception as e:
         if raise_error:
@@ -95,6 +131,10 @@ def run_evaluation(
     num_questions=None,
     target_response_answer_jmespath=None,
     target_response_context_jmespath=None,
+    target_request_body=None,
+    target_response_search_score_jmespath=None,
+    target_response_titles_jmespath=None,
+    skip_gpt_check=None,
     model=None,
     azure_credential=None,
 ):
@@ -114,6 +154,9 @@ def run_evaluation(
             raise_error=True,
             response_answer_jmespath=target_response_answer_jmespath,
             response_context_jmespath=target_response_context_jmespath,
+            request_body_template=target_request_body,
+            response_search_score_jmespath=target_response_search_score_jmespath,
+            response_titles_jmespath=target_response_titles_jmespath,
         )
         logger.info(
             'Successfully received response from target for question: "%s"\n"answer": "%s"\n"context": "%s"',
@@ -125,13 +168,25 @@ def run_evaluation(
         logger.error("Failed to send a test question to the target due to error: \n%s", e)
         return False
 
-    logger.info("Sending a test chat completion to the GPT deployment to ensure it is running...")
-    gpt_response = service_setup.get_openai_client(openai_config, azure_credential).chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": "Hello!"}],
-        n=1,
-    )
-    logger.info('Successfully received response from GPT: "%s"', gpt_response.choices[0].message.content)
+    if skip_gpt_check is None:
+        # Auto-detect: skip GPT check if none of the requested metrics require GPT
+        needs_gpt = any(
+            getattr(metrics_by_name[name], "REQUIRES_GPT", False)
+            for name in requested_metrics
+            if name in metrics_by_name
+        )
+    else:
+        needs_gpt = not skip_gpt_check
+    if needs_gpt:
+        logger.info("Sending a test chat completion to the GPT deployment to ensure it is running...")
+        gpt_response = service_setup.get_openai_client(openai_config, azure_credential).chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "Hello!"}],
+            n=1,
+        )
+        logger.info('Successfully received response from GPT: "%s"', gpt_response.choices[0].message.content)
+    else:
+        logger.info("No GPT-based metrics requested, skipping GPT connectivity check.")
 
     logger.info("Starting evaluation...")
     for metric in requested_metrics:
@@ -153,6 +208,9 @@ def run_evaluation(
             parameters=target_parameters,
             response_answer_jmespath=target_response_answer_jmespath,
             response_context_jmespath=target_response_context_jmespath,
+            request_body_template=target_request_body,
+            response_search_score_jmespath=target_response_search_score_jmespath,
+            response_titles_jmespath=target_response_titles_jmespath,
         )
         output.update(target_response)
         for metric in requested_metrics:
@@ -161,6 +219,8 @@ def run_evaluation(
                 response=output["answer"],
                 context=output["context"],
                 ground_truth=row["truth"],
+                titles=output.get("titles"),
+                search_score=output.get("search_score"),
             )
             output.update(result)
 
@@ -255,6 +315,10 @@ def run_evaluate_from_config(
         ),
         target_response_answer_jmespath=config.get("target_response_answer_jmespath", "message.content"),
         target_response_context_jmespath=config.get("target_response_context_jmespath", "context.data_points.text"),
+        target_request_body=config.get("target_request_body", None),
+        target_response_search_score_jmespath=config.get("target_response_search_score_jmespath", None),
+        target_response_titles_jmespath=config.get("target_response_titles_jmespath", None),
+        skip_gpt_check=config.get("skip_gpt_check", None),
         model=model or os.environ["OPENAI_GPT_MODEL"],
         azure_credential=azure_credential,
     )

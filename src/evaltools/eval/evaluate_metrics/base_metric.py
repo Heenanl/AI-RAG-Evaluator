@@ -8,6 +8,7 @@ logger = logging.getLogger("evaltools")
 
 class BaseMetric(ABC):
     METRIC_NAME = "name_of_metric"
+    REQUIRES_GPT = False
 
     @classmethod
     @abstractmethod

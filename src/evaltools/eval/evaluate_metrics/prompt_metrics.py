@@ -12,7 +12,7 @@ PROMPT_TEMPLATE_DIR = Path(__file__).resolve().parent / "prompts"
 logger = logging.getLogger("evaltools")
 
 
-class PromptBasedEvaluator:
+class PromptBasedEvaluator:  # noqa: used as mixin marker for REQUIRES_GPT
     def __init__(self, model_config, path, name):
         prompty_model_config = {"configuration": model_config}
         self._name = name
@@ -37,6 +37,8 @@ class PromptBasedEvaluator:
 
 
 class CustomRatingMetric(BaseMetric):
+    REQUIRES_GPT = True
+
     @classmethod
     def evaluator_fn(cls, openai_config, **kwargs):
         return PromptBasedEvaluator(

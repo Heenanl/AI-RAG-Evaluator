@@ -1,0 +1,18 @@
+{
+    "testdata_path": "c:/Users/heenarefai/Documents/Code/gvtk-poc/src/evaltools/testdata.jsonl",
+    "results_dir": "example_results/gvtk_eval/my_rag<TIMESTAMP>",
+    "requested_metrics": ["answer_length", "latency", "f1_score", "gpt_retrieval", "gpt_relevance", "gpt_similarity", "search_score", "article_in_results", "mrr"],
+    "target_url": "http://localhost:8000/query",
+    "target_request_body": {
+        "query": "<QUESTION>",
+        "top_results": 5,
+        "selected_fields": ["id", "titel", "bron", "content", "url"],
+        "filter_expression": "bron eq 'wbvsv'",
+        "use_complex_fields": false
+    },
+    "target_response_answer_jmespath": "results[0].content",
+    "target_response_context_jmespath": "results[*].content",
+    "target_response_search_score_jmespath": "results[0].\"@search.score\"",
+    "target_response_titles_jmespath": "results[*].titel",
+    "skip_gpt_check": false
+}

@@ -3,19 +3,23 @@ from .builtin_metrics import (
     BuiltinF1ScoreMetric,
     BuiltinFluencyMetric,
     BuiltinGroundednessMetric,
+    BuiltinQAMetric,
     BuiltinRelevanceMetric,
+    BuiltinRetrievalMetric,
     BuiltinSimilarityMetric,
 )
-from .code_metrics import AnswerLengthMetric, CitationMatchMetric, HasCitationMetric, LatencyMetric
+from .code_metrics import AnswerLengthMetric, ArticleInResultsMetric, CitationMatchMetric, HasCitationMetric, LatencyMetric, MRRMetric, SearchScoreMetric
 from .prompt_metrics import CoherenceMetric, DontKnownessMetric, GroundednessMetric, RelevanceMetric
 
 metrics = [
     BuiltinCoherenceMetric,
     BuiltinRelevanceMetric,
     BuiltinGroundednessMetric,
+    BuiltinRetrievalMetric,
     BuiltinSimilarityMetric,
     BuiltinFluencyMetric,
     BuiltinF1ScoreMetric,
+    BuiltinQAMetric,
     CoherenceMetric,
     RelevanceMetric,
     GroundednessMetric,
@@ -24,6 +28,9 @@ metrics = [
     AnswerLengthMetric,
     HasCitationMetric,
     CitationMatchMetric,
+    SearchScoreMetric,
+    ArticleInResultsMetric,
+    MRRMetric,
 ]
 
 metrics_by_name = {metric.METRIC_NAME: metric for metric in metrics}
